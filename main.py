@@ -1,12 +1,15 @@
+import argparse
+
 from dotenv import load_dotenv
 
 from src.browser import TicketBrowser
+from src.filter import TicketFilter
 from src.notifier import LineNotifier
 
 load_dotenv()
 
 
-def check_tickets(browser: TicketBrowser) -> dict | None:
+def check_tickets(browser: TicketBrowser, ticket_filter: TicketFilter) -> dict | None:
     """
     全アーティスト・全イベント・全公演をチェックし、購入可能なチケットを探す。
     購入手続き画面に進めた場合はチケット情報を返す。見つからなければNone。
@@ -18,6 +21,10 @@ def check_tickets(browser: TicketBrowser) -> dict | None:
     print(f"アーティスト一覧を取得しました（{len(artists)}件）")
 
     for artist in artists:
+        if not ticket_filter.matches_artist(artist["name"]):
+            print(f"\n[アーティスト] {artist['name']} - スキップ")
+            continue
+
         print(f"\n[アーティスト] {artist['name']}")
         browser.goto_artist(artist["href"])
 
@@ -25,6 +32,10 @@ def check_tickets(browser: TicketBrowser) -> dict | None:
         print(f"  イベント一覧を取得しました（{len(events)}件）")
 
         for event in events:
+            if not ticket_filter.matches_event(event["name"]):
+                print(f"  [イベント] {event['name']} - スキップ")
+                continue
+
             print(f"  [イベント] {event['name']}")
             browser.goto_event(event["href"])
 
@@ -32,6 +43,10 @@ def check_tickets(browser: TicketBrowser) -> dict | None:
             print(f"    購入可能な公演: {len(performances)}件")
 
             for perf in performances:
+                if not ticket_filter.matches_performance(perf["date"]):
+                    print(f"    [公演] {perf['date']} {perf['venue']} - スキップ")
+                    continue
+
                 print(f"    [公演] {perf['date']} {perf['venue']} {perf['price']}")
 
                 if browser.try_purchase(perf):
@@ -56,15 +71,35 @@ def check_tickets(browser: TicketBrowser) -> dict | None:
     return None
 
 
+def parse_args() -> TicketFilter:
+    parser = argparse.ArgumentParser(description="チケット自動購入アプリ")
+    parser.add_argument("--artist", "-a", type=str, help="アーティスト名（部分一致）")
+    parser.add_argument("--event", "-e", type=str, help="イベント名（部分一致）")
+    parser.add_argument("--date", "-d", type=str, help="公演日（例: 2026/01/23）")
+    parser.add_argument("--time", "-t", type=str, help="公演時間（例: 18:00）")
+
+    args = parser.parse_args()
+
+    return TicketFilter(
+        artist=args.artist,
+        event=args.event,
+        date=args.date,
+        time=args.time,
+    )
+
+
 def main():
+    ticket_filter = parse_args()
     browser = TicketBrowser()
     notifier = LineNotifier()
+
+    print(f"フィルター設定: {ticket_filter}")
 
     try:
         browser.start()
         print("ブラウザを起動しました")
 
-        ticket = check_tickets(browser)
+        ticket = check_tickets(browser, ticket_filter)
 
         if ticket:
             print("\n購入可能なチケットを発見しました!")
@@ -82,7 +117,8 @@ def main():
             notifier.send(message)
         else:
             print("\n購入可能なチケットは見つかりませんでした。")
-            notifier.send("チケットチェック完了: 購入可能なチケットは見つかりませんでした。")
+            # 見つからなかったら送らない
+            # notifier.send("チケットチェック完了: 購入可能なチケットは見つかりませんでした。")
 
         input("\nEnterキーを押すとブラウザを閉じます...")
 

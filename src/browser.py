@@ -1,0 +1,141 @@
+from playwright.sync_api import sync_playwright, Browser, Page
+
+BASE_URL = "https://relief-ticket.jp"
+
+
+class TicketBrowser:
+    def __init__(self):
+        self._playwright = None
+        self._browser: Browser | None = None
+        self._page: Page | None = None
+
+    def start(self) -> Page:
+        self._playwright = sync_playwright().start()
+        self._browser = self._playwright.chromium.launch(headless=False)
+        self._page = self._browser.new_page()
+        return self._page
+
+    def close(self):
+        if self._browser:
+            self._browser.close()
+        if self._playwright:
+            self._playwright.stop()
+
+    @property
+    def page(self) -> Page:
+        if self._page is None:
+            raise RuntimeError("Browser not started")
+        return self._page
+
+    def goto_top(self):
+        self.page.goto(BASE_URL)
+
+    def get_artist_links(self) -> list[dict]:
+        """トップページからアーティスト一覧を取得する"""
+        links = self.page.query_selector_all(
+            'div.card-top-category a[href^="/events/artist/"]'
+        )
+        artists = []
+        for link in links:
+            href = link.get_attribute("href")
+            name = link.inner_text().strip()
+            artists.append({"name": name, "href": href})
+        return artists
+
+    def goto_artist(self, href: str):
+        """アーティストページへ遷移する"""
+        self.page.goto(f"{BASE_URL}{href}")
+
+    def get_event_links(self) -> list[dict]:
+        """アーティストページからイベント一覧を取得する"""
+        links = self.page.query_selector_all('a.d-block[href^="/events/artist/"]')
+        events = []
+        for link in links:
+            href = link.get_attribute("href")
+            name_el = link.query_selector("h3")
+            name = name_el.inner_text().strip() if name_el else ""
+            events.append({"name": name, "href": href})
+        return events
+
+    def goto_event(self, href: str):
+        """イベントページへ遷移する"""
+        self.page.goto(f"{BASE_URL}{href}")
+
+    def get_available_performances(self) -> list[dict]:
+        """イベントページから購入可能な公演一覧を取得する"""
+        performances = []
+        items = self.page.query_selector_all("div.perform-list.list-group-item")
+
+        for item in items:
+            select = item.query_selector("select.ticket-select")
+            if not select:
+                continue
+
+            options = select.query_selector_all("option[value]:not([value=''])")
+            if not options:
+                continue
+
+            date_el = item.query_selector("div.lead")
+            venue_el = item.query_selector("p.mb-0")
+            price_el = item.query_selector("div.mr-3.lead")
+
+            date = date_el.inner_text().strip() if date_el else ""
+            venue = venue_el.inner_text().strip() if venue_el else ""
+            price = price_el.inner_text().strip() if price_el else ""
+
+            ticket_options = []
+            for opt in options:
+                value = opt.get_attribute("value")
+                text = opt.inner_text().strip()
+                ticket_options.append({"value": value, "text": text})
+
+            performances.append({
+                "date": date,
+                "venue": venue,
+                "price": price,
+                "select": select,
+                "options": ticket_options,
+                "element": item,
+            })
+
+        return performances
+
+    def try_purchase(self, performance: dict) -> bool:
+        """公演のチケット購入を試みる。成功したらTrue、エラーが出たらFalse"""
+        select = performance["select"]
+        options = performance["options"]
+
+        if not options:
+            return False
+
+        first_option = options[0]
+        select.select_option(value=first_option["value"])
+
+        submit_btn = performance["element"].query_selector(
+            'button[type="submit"].btn-warning'
+        )
+        if not submit_btn:
+            return False
+
+        current_url = self.page.url
+        submit_btn.click()
+
+        self.page.wait_for_load_state("networkidle")
+
+        if self.has_error_message():
+            return False
+
+        if self.page.url != current_url:
+            return True
+
+        return False
+
+    def has_error_message(self) -> bool:
+        """エラーメッセージが表示されているかチェックする"""
+        error = self.page.query_selector("#flashAlert.alert-danger")
+        return error is not None
+
+    def go_back(self):
+        """前のページに戻る"""
+        self.page.go_back()
+        self.page.wait_for_load_state("networkidle")

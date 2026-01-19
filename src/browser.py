@@ -1,26 +1,33 @@
 import time
+from pathlib import Path
 
-from playwright.sync_api import sync_playwright, Browser, Page
+from playwright.sync_api import sync_playwright, Page, BrowserContext
 
 BASE_URL = "https://relief-ticket.jp"
 WAIT_SECONDS = 0.5
+USER_DATA_DIR = Path(__file__).parent.parent / ".browser_data"
 
 
 class TicketBrowser:
     def __init__(self):
         self._playwright = None
-        self._browser: Browser | None = None
+        self._context: BrowserContext | None = None
         self._page: Page | None = None
 
     def start(self) -> Page:
         self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(headless=False)
-        self._page = self._browser.new_page()
+        self._context = self._playwright.chromium.launch_persistent_context(
+            user_data_dir=str(USER_DATA_DIR),
+            headless=False,
+        )
+        self._page = (
+            self._context.pages[0] if self._context.pages else self._context.new_page()
+        )
         return self._page
 
     def close(self):
-        if self._browser:
-            self._browser.close()
+        if self._context:
+            self._context.close()
         if self._playwright:
             self._playwright.stop()
 
@@ -36,6 +43,27 @@ class TicketBrowser:
     def goto_top(self):
         self.page.goto(BASE_URL)
         self._wait()
+
+    def is_logged_in(self) -> bool:
+        """ログイン状態をチェックする"""
+        # ドロワーメニュー内の「ログイン中」テキストで判定
+        login_status = self.page.query_selector("li.login-status")
+        return login_status is not None
+
+    def wait_for_login(self):
+        """ログインするまで待機する"""
+        self.goto_top()
+
+        if self.is_logged_in():
+            print("ログイン済みです")
+            return
+
+        print("ログインしてください...")
+        print("ログインが完了したらEnterキーを押してください")
+        input()
+
+        # ログイン後にトップページをリロード
+        self.goto_top()
 
     def get_artist_links(self) -> list[dict]:
         """トップページからアーティスト一覧を取得する"""

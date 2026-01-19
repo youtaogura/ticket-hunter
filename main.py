@@ -164,6 +164,9 @@ def main():
         browser.start()
         print("ブラウザを起動しました")
 
+        # ログイン待機
+        browser.wait_for_login()
+
         check_count = 0
         while True:
             check_count += 1

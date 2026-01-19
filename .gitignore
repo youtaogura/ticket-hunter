@@ -21,3 +21,6 @@ Thumbs.db
 
 # Environment
 .env
+
+# Browser data
+.browser_data/

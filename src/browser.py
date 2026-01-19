@@ -109,6 +109,25 @@ class TicketBrowser:
 
         return performances
 
+    def get_all_performances(self) -> list[dict]:
+        """イベントページから全公演一覧を取得する（購入可否を問わない）"""
+        performances = []
+        items = self.page.query_selector_all("div.perform-list.list-group-item")
+
+        for item in items:
+            date_el = item.query_selector("div.lead")
+            venue_el = item.query_selector("p.mb-0")
+
+            date = date_el.inner_text().strip() if date_el else ""
+            venue = venue_el.inner_text().strip() if venue_el else ""
+
+            performances.append({
+                "date": date,
+                "venue": venue,
+            })
+
+        return performances
+
     def try_purchase(self, performance: dict) -> bool:
         """公演のチケット購入を試みる。成功したらTrue、エラーが出たらFalse"""
         select = performance["select"]

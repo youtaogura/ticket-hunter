@@ -1,74 +1,126 @@
 import argparse
 import time
-from datetime import datetime
 
 from dotenv import load_dotenv
 
 from src.browser import TicketBrowser
+from src.cache import PerformanceCache, PerformanceCacheManager
 from src.filter import TicketFilter
 from src.notifier import LineNotifier
+from src.sale_period import parse_performance_date
+from src.timezone import now_jst
 
 load_dotenv()
 
 
-def check_tickets(browser: TicketBrowser, ticket_filter: TicketFilter) -> dict | None:
-    """
-    全アーティスト・全イベント・全公演をチェックし、購入可能なチケットを探す。
-    購入手続き画面に進めた場合はチケット情報を返す。見つからなければNone。
-    """
-    browser.goto_top()
-    print("トップページを開きました")
+def build_cache(
+    browser: TicketBrowser,
+    ticket_filter: TicketFilter,
+    cache_manager: PerformanceCacheManager,
+):
+    """一周目: 全公演をスキャンしてキャッシュに保存"""
+    print("\n[キャッシュ構築] 全公演情報をスキャンします...")
 
+    browser.goto_top()
     artists = browser.get_artist_links()
     print(f"アーティスト一覧を取得しました（{len(artists)}件）")
 
     for artist in artists:
         if not ticket_filter.matches_artist(artist["name"]):
-            print(f"\n[アーティスト] {artist['name']} - スキップ")
             continue
 
-        print(f"\n[アーティスト] {artist['name']}")
+        print(f"  [アーティスト] {artist['name']}")
         browser.goto_artist(artist["href"])
 
         events = browser.get_event_links()
-        print(f"  イベント一覧を取得しました（{len(events)}件）")
 
         for event in events:
             if not ticket_filter.matches_event(event["name"]):
-                print(f"  [イベント] {event['name']} - スキップ")
                 continue
 
-            print(f"  [イベント] {event['name']}")
+            print(f"    [イベント] {event['name']}")
             browser.goto_event(event["href"])
 
-            performances = browser.get_available_performances()
-            print(f"    購入可能な公演: {len(performances)}件")
+            performances = browser.get_all_performances()
 
             for perf in performances:
-                if not ticket_filter.matches_performance(perf["date"]):
-                    print(f"    [公演] {perf['date']} {perf['venue']} - スキップ")
+                perf_date = parse_performance_date(perf["date"])
+                if perf_date is None:
                     continue
 
-                print(f"    [公演] {perf['date']} {perf['venue']} {perf['price']}")
-
-                if browser.try_purchase(perf):
-                    print("    → 購入手続き画面に進みました!")
-                    return {
-                        "artist": artist["name"],
-                        "event": event["name"],
-                        "date": perf["date"],
-                        "venue": perf["venue"],
-                        "price": perf["price"],
-                        "url": browser.page.url,
-                    }
-                else:
-                    print("    → 購入できませんでした。次の公演をチェックします...")
-                    browser.goto_event(event["href"])
-                    performances = browser.get_available_performances()
+                cache_item = PerformanceCache(
+                    href=event["href"],
+                    date_str=perf["date"],
+                    performance_date=perf_date,
+                    artist_name=artist["name"],
+                    event_name=event["name"],
+                )
+                cache_manager.add(cache_item)
+                print(f"      [公演] {perf['date']} {perf['venue']}")
 
             browser.go_back()
-
         browser.go_back()
+
+    cache_manager.set_updated(now_jst())
+    print(f"\n[キャッシュ構築完了] {len(cache_manager)}件の公演をキャッシュしました")
+
+
+def check_tickets_from_cache(
+    browser: TicketBrowser,
+    cache_manager: PerformanceCacheManager,
+    ticket_filter: TicketFilter,
+) -> dict | None:
+    """キャッシュから販売期間内の公演のみチェック"""
+    now = now_jst()
+    in_sale = cache_manager.get_in_sale_period(now)
+
+    print(f"\n販売期間内の公演: {len(in_sale)}件")
+
+    if not in_sale:
+        return None
+
+    # イベントごとにグループ化して効率的にチェック
+    events_to_check: dict[str, list[PerformanceCache]] = {}
+    for item in in_sale:
+        if not ticket_filter.matches_performance(item.date_str):
+            continue
+        if item.href not in events_to_check:
+            events_to_check[item.href] = []
+        events_to_check[item.href].append(item)
+
+    for href, items in events_to_check.items():
+        first_item = items[0]
+        print(f"\n[アーティスト] {first_item.artist_name}")
+        print(f"  [イベント] {first_item.event_name}")
+
+        browser.goto_event(href)
+        performances = browser.get_available_performances()
+        print(f"    購入可能な公演: {len(performances)}件")
+
+        # キャッシュ内の公演日時と一致するものをチェック
+        target_dates = {item.date_str for item in items}
+
+        for perf in performances:
+            if perf["date"] not in target_dates:
+                print(f"    [公演] {perf['date']} {perf['venue']} - 販売期間外")
+                continue
+
+            print(f"    [公演] {perf['date']} {perf['venue']} {perf['price']}")
+
+            if browser.try_purchase(perf):
+                print("    → 購入手続き画面に進みました!")
+                return {
+                    "artist": first_item.artist_name,
+                    "event": first_item.event_name,
+                    "date": perf["date"],
+                    "venue": perf["venue"],
+                    "price": perf["price"],
+                    "url": browser.page.url,
+                }
+            else:
+                print("    → 購入できませんでした。次の公演をチェックします...")
+                browser.goto_event(href)
+                performances = browser.get_available_performances()
 
     return None
 
@@ -80,7 +132,10 @@ def parse_args() -> tuple[TicketFilter, int | None]:
     parser.add_argument("--date", "-d", type=str, help="公演日（例: 2026/01/23）")
     parser.add_argument("--time", "-t", type=str, help="公演時間（例: 18:00）")
     parser.add_argument(
-        "--interval", "-i", type=int, help="定期実行のインターバル（秒）。指定するとチケットが見つかるまで繰り返しチェック"
+        "--interval",
+        "-i",
+        type=int,
+        help="定期実行のインターバル（秒）。指定するとチケットが見つかるまで繰り返しチェック",
     )
 
     args = parser.parse_args()
@@ -99,6 +154,7 @@ def main():
     ticket_filter, interval = parse_args()
     browser = TicketBrowser()
     notifier = LineNotifier()
+    cache_manager = PerformanceCacheManager()
 
     print(f"フィルター設定: {ticket_filter}")
     if interval:
@@ -111,12 +167,21 @@ def main():
         check_count = 0
         while True:
             check_count += 1
-            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now = now_jst()
+            now_str = now.strftime("%Y-%m-%d %H:%M:%S")
             print(f"\n{'='*50}")
-            print(f"チェック #{check_count} - {now}")
+            print(f"チェック #{check_count} - {now_str}")
             print(f"{'='*50}")
 
-            ticket = check_tickets(browser, ticket_filter)
+            # キャッシュリフレッシュ判定
+            if cache_manager.should_refresh(now):
+                if not cache_manager.is_empty():
+                    print("[キャッシュクリア] 11:00を過ぎたためキャッシュをクリアします")
+                cache_manager.clear()
+                build_cache(browser, ticket_filter, cache_manager)
+
+            # 販売期間内の公演のみチェック
+            ticket = check_tickets_from_cache(browser, cache_manager, ticket_filter)
 
             if ticket:
                 print("\n購入可能なチケットを発見しました!")

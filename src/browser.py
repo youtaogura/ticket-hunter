@@ -1,6 +1,9 @@
+import time
+
 from playwright.sync_api import sync_playwright, Browser, Page
 
 BASE_URL = "https://relief-ticket.jp"
+WAIT_SECONDS = 0.5
 
 
 class TicketBrowser:
@@ -27,8 +30,12 @@ class TicketBrowser:
             raise RuntimeError("Browser not started")
         return self._page
 
+    def _wait(self):
+        time.sleep(WAIT_SECONDS)
+
     def goto_top(self):
         self.page.goto(BASE_URL)
+        self._wait()
 
     def get_artist_links(self) -> list[dict]:
         """トップページからアーティスト一覧を取得する"""
@@ -45,6 +52,7 @@ class TicketBrowser:
     def goto_artist(self, href: str):
         """アーティストページへ遷移する"""
         self.page.goto(f"{BASE_URL}{href}")
+        self._wait()
 
     def get_event_links(self) -> list[dict]:
         """アーティストページからイベント一覧を取得する"""
@@ -60,6 +68,7 @@ class TicketBrowser:
     def goto_event(self, href: str):
         """イベントページへ遷移する"""
         self.page.goto(f"{BASE_URL}{href}")
+        self._wait()
 
     def get_available_performances(self) -> list[dict]:
         """イベントページから購入可能な公演一覧を取得する"""
@@ -110,6 +119,7 @@ class TicketBrowser:
 
         first_option = options[0]
         select.select_option(value=first_option["value"])
+        self._wait()
 
         submit_btn = performance["element"].query_selector(
             'button[type="submit"].btn-warning'
@@ -119,6 +129,7 @@ class TicketBrowser:
 
         current_url = self.page.url
         submit_btn.click()
+        self._wait()
 
         self.page.wait_for_load_state("networkidle")
 
@@ -139,3 +150,4 @@ class TicketBrowser:
         """前のページに戻る"""
         self.page.go_back()
         self.page.wait_for_load_state("networkidle")
+        self._wait()

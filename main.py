@@ -1,4 +1,6 @@
 import argparse
+import time
+from datetime import datetime
 
 from dotenv import load_dotenv
 
@@ -71,54 +73,74 @@ def check_tickets(browser: TicketBrowser, ticket_filter: TicketFilter) -> dict |
     return None
 
 
-def parse_args() -> TicketFilter:
+def parse_args() -> tuple[TicketFilter, int | None]:
     parser = argparse.ArgumentParser(description="チケット自動購入アプリ")
     parser.add_argument("--artist", "-a", type=str, help="アーティスト名（部分一致）")
     parser.add_argument("--event", "-e", type=str, help="イベント名（部分一致）")
     parser.add_argument("--date", "-d", type=str, help="公演日（例: 2026/01/23）")
     parser.add_argument("--time", "-t", type=str, help="公演時間（例: 18:00）")
+    parser.add_argument(
+        "--interval", "-i", type=int, help="定期実行のインターバル（秒）。指定するとチケットが見つかるまで繰り返しチェック"
+    )
 
     args = parser.parse_args()
 
-    return TicketFilter(
+    ticket_filter = TicketFilter(
         artist=args.artist,
         event=args.event,
         date=args.date,
         time=args.time,
     )
 
+    return ticket_filter, args.interval
+
 
 def main():
-    ticket_filter = parse_args()
+    ticket_filter, interval = parse_args()
     browser = TicketBrowser()
     notifier = LineNotifier()
 
     print(f"フィルター設定: {ticket_filter}")
+    if interval:
+        print(f"定期実行モード: {interval}秒ごとにチェック")
 
     try:
         browser.start()
         print("ブラウザを起動しました")
 
-        ticket = check_tickets(browser, ticket_filter)
+        check_count = 0
+        while True:
+            check_count += 1
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            print(f"\n{'='*50}")
+            print(f"チェック #{check_count} - {now}")
+            print(f"{'='*50}")
 
-        if ticket:
-            print("\n購入可能なチケットを発見しました!")
-            print("購入手続きを進めてください。")
+            ticket = check_tickets(browser, ticket_filter)
 
-            message = (
-                f"チケットが見つかりました!\n\n"
-                f"アーティスト: {ticket['artist']}\n"
-                f"イベント: {ticket['event']}\n"
-                f"日時: {ticket['date']}\n"
-                f"会場: {ticket['venue']}\n"
-                f"価格: {ticket['price']}\n"
-                f"URL: {ticket['url']}"
-            )
-            notifier.send(message)
-        else:
-            print("\n購入可能なチケットは見つかりませんでした。")
-            # 見つからなかったら送らない
-            # notifier.send("チケットチェック完了: 購入可能なチケットは見つかりませんでした。")
+            if ticket:
+                print("\n購入可能なチケットを発見しました!")
+                print("購入手続きを進めてください。")
+
+                message = (
+                    f"チケットが見つかりました!\n\n"
+                    f"アーティスト: {ticket['artist']}\n"
+                    f"イベント: {ticket['event']}\n"
+                    f"日時: {ticket['date']}\n"
+                    f"会場: {ticket['venue']}\n"
+                    f"価格: {ticket['price']}\n"
+                    f"URL: {ticket['url']}"
+                )
+                notifier.send(message)
+                break
+            else:
+                print("\n購入可能なチケットは見つかりませんでした。")
+
+                if interval is None:
+                    break
+
+                print(f"{interval}秒後に再チェックします...")
+                time.sleep(interval)
 
         input("\nEnterキーを押すとブラウザを閉じます...")
 

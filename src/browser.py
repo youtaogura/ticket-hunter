@@ -174,19 +174,18 @@ class TicketBrowser:
         if not submit_btn:
             return False
 
-        current_url = self.page.url
         submit_btn.click()
         self._wait()
 
         self.page.wait_for_load_state("networkidle")
 
-        if self.has_error_message():
+        has_error = self.has_error_message()
+        print(f"      [購入試行] エラーメッセージ: {'あり' if has_error else 'なし'}, 遷移後URL: {self.page.url}")
+
+        if has_error:
             return False
 
-        if self.page.url != current_url:
-            return True
-
-        return False
+        return True
 
     def has_error_message(self) -> bool:
         """エラーメッセージが表示されているかチェックする"""

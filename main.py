@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 from src.browser import TicketBrowser
 from src.cache import PerformanceCache, PerformanceCacheManager
 from src.filter import TicketFilter
+from src.logger import HourlyLogger
 from src.notifier import LineNotifier
 from src.sale_period import parse_performance_date
 from src.timezone import now_jst
@@ -155,6 +156,9 @@ def main():
     browser = TicketBrowser()
     notifier = LineNotifier()
     cache_manager = PerformanceCacheManager()
+    logger = HourlyLogger()
+
+    logger.start()
 
     print(f"フィルター設定: {ticket_filter}")
     if interval:
@@ -215,6 +219,7 @@ def main():
     finally:
         browser.close()
         print("ブラウザを閉じました")
+        logger.stop()
 
 
 if __name__ == "__main__":

@@ -24,3 +24,6 @@ Thumbs.db
 
 # Browser data
 .browser_data/
+
+# Logs
+logs/

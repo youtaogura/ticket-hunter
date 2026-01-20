@@ -8,11 +8,17 @@ BASE_BROWSER_DATA_DIR = Path(__file__).parent.parent / ".browser_data"
 
 
 class TicketBrowser:
-    def __init__(self, profile: str = "default", wait_seconds: float = 0):
+    def __init__(
+        self,
+        profile: str = "default",
+        wait_seconds: float = 0,
+        browser_data_dir: Path | None = None,
+    ):
         self._playwright = None
         self._context: BrowserContext | None = None
         self._page: Page | None = None
-        self._user_data_dir = BASE_BROWSER_DATA_DIR / profile
+        base_dir = browser_data_dir if browser_data_dir else BASE_BROWSER_DATA_DIR
+        self._user_data_dir = base_dir / profile
         self._wait_seconds = wait_seconds
 
     def start(self) -> Page:
@@ -20,9 +26,11 @@ class TicketBrowser:
         print(f"プロファイル: {self._user_data_dir.name}")
 
         self._playwright = sync_playwright().start()
+        # システムにインストールされているChromeを使用
         self._context = self._playwright.chromium.launch_persistent_context(
             user_data_dir=str(self._user_data_dir),
             headless=False,
+            channel="chrome",
         )
         self._page = (
             self._context.pages[0] if self._context.pages else self._context.new_page()

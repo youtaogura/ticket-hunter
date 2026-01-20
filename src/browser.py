@@ -69,34 +69,6 @@ class TicketBrowser:
         # ログイン後にトップページをリロード
         self.goto_top()
 
-    def get_artist_links(self) -> list[dict]:
-        """トップページからアーティスト一覧を取得する"""
-        links = self.page.query_selector_all(
-            'div.card-top-category a[href^="/events/artist/"]'
-        )
-        artists = []
-        for link in links:
-            href = link.get_attribute("href")
-            name = link.inner_text().strip()
-            artists.append({"name": name, "href": href})
-        return artists
-
-    def goto_artist(self, href: str):
-        """アーティストページへ遷移する"""
-        self.page.goto(f"{BASE_URL}{href}")
-        self._wait()
-
-    def get_event_links(self) -> list[dict]:
-        """アーティストページからイベント一覧を取得する"""
-        links = self.page.query_selector_all('a.d-block[href^="/events/artist/"]')
-        events = []
-        for link in links:
-            href = link.get_attribute("href")
-            name_el = link.query_selector("h3")
-            name = name_el.inner_text().strip() if name_el else ""
-            events.append({"name": name, "href": href})
-        return events
-
     def goto_event(self, href: str):
         """イベントページへ遷移する"""
         self.page.goto(f"{BASE_URL}{href}")
@@ -137,25 +109,6 @@ class TicketBrowser:
                 "select": select,
                 "options": ticket_options,
                 "element": item,
-            })
-
-        return performances
-
-    def get_all_performances(self) -> list[dict]:
-        """イベントページから全公演一覧を取得する（購入可否を問わない）"""
-        performances = []
-        items = self.page.query_selector_all("div.perform-list.list-group-item")
-
-        for item in items:
-            date_el = item.query_selector("div.lead")
-            venue_el = item.query_selector("p.mb-0")
-
-            date = date_el.inner_text().strip() if date_el else ""
-            venue = venue_el.inner_text().strip() if venue_el else ""
-
-            performances.append({
-                "date": date,
-                "venue": venue,
             })
 
         return performances
@@ -224,8 +177,3 @@ class TicketBrowser:
                 return True
         return False
 
-    def go_back(self):
-        """前のページに戻る"""
-        self.page.go_back()
-        self.page.wait_for_load_state("networkidle")
-        self._wait()

@@ -42,6 +42,13 @@ def parse_args() -> argparse.Namespace:
         default=1,
         help="購入するチケット枚数（デフォルト: 1）",
     )
+    parser.add_argument(
+        "--wait",
+        "-w",
+        type=float,
+        default=0,
+        help="各操作後の待機時間（秒）（デフォルト: 0）",
+    )
 
     return parser.parse_args()
 
@@ -92,9 +99,8 @@ def check_tickets(
     ticket_filter: TicketFilter,
     quantity: int = 1,
 ) -> dict | None:
-    """高速モード: 現在のページから購入可能チケットをチェック（ページ遷移なし）"""
-    browser.page.reload()
-    browser.page.wait_for_load_state("networkidle")
+    """現在のページから購入可能チケットをチェック（ページ遷移なし）"""
+    browser.reload()
 
     if browser.has_page_error():
         raise PageError("指定されたページが表示できません")
@@ -122,8 +128,7 @@ def check_tickets(
             }
         else:
             # 購入失敗時はページを再読み込みしてリストを再取得
-            browser.page.reload()
-            browser.page.wait_for_load_state("networkidle")
+            browser.reload()
 
             if browser.has_page_error():
                 raise PageError("指定されたページが表示できません")
@@ -142,13 +147,15 @@ def main():
         time=args.time,
     )
 
-    browser = TicketBrowser(profile=args.profile)
+    browser = TicketBrowser(profile=args.profile, wait_seconds=args.wait)
     notifier = LineNotifier()
     logger = HourlyLogger()
 
     logger.start()
 
     print(f"イベントページ: {args.url}")
+    print(f"チケット枚数: {args.quantity}")
+    print(f"待機時間: {args.wait}秒")
     if not ticket_filter.is_empty():
         print(f"フィルター設定: {ticket_filter}")
 

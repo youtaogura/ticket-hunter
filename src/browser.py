@@ -4,16 +4,16 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, Page, BrowserContext
 
 BASE_URL = "https://relief-ticket.jp"
-WAIT_SECONDS = 0
 BASE_BROWSER_DATA_DIR = Path(__file__).parent.parent / ".browser_data"
 
 
 class TicketBrowser:
-    def __init__(self, profile: str = "default"):
+    def __init__(self, profile: str = "default", wait_seconds: float = 0):
         self._playwright = None
         self._context: BrowserContext | None = None
         self._page: Page | None = None
         self._user_data_dir = BASE_BROWSER_DATA_DIR / profile
+        self._wait_seconds = wait_seconds
 
     def start(self) -> Page:
         self._user_data_dir.mkdir(parents=True, exist_ok=True)
@@ -42,7 +42,7 @@ class TicketBrowser:
         return self._page
 
     def _wait(self):
-        time.sleep(WAIT_SECONDS)
+        time.sleep(self._wait_seconds)
 
     def goto_top(self):
         self.page.goto(BASE_URL)
@@ -72,6 +72,12 @@ class TicketBrowser:
     def goto_event(self, href: str):
         """イベントページへ遷移する"""
         self.page.goto(f"{BASE_URL}{href}")
+        self._wait()
+
+    def reload(self):
+        """ページをリロードする"""
+        self.page.reload()
+        self.page.wait_for_load_state("networkidle")
         self._wait()
 
     def get_available_performances(self) -> list[dict]:

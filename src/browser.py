@@ -160,7 +160,7 @@ class TicketBrowser:
 
         return performances
 
-    def try_purchase(self, performance: dict) -> bool:
+    def try_purchase(self, performance: dict, quantity: int = 1) -> bool:
         """公演のチケット購入を試みる。成功したらTrue、エラーが出たらFalse"""
         select = performance["select"]
         options = performance["options"]
@@ -168,8 +168,20 @@ class TicketBrowser:
         if not options:
             return False
 
-        first_option = options[0]
-        select.select_option(value=first_option["value"])
+        # 指定枚数に一致するオプションを探す
+        target_option = None
+        for opt in options:
+            # オプションのテキストから枚数を判定（例: "1枚", "2枚"）
+            if f"{quantity}枚" in opt["text"]:
+                target_option = opt
+                break
+
+        # 一致するオプションがなければ最初のオプションを使用
+        if target_option is None:
+            target_option = options[0]
+            print(f"      [購入試行] {quantity}枚のオプションが見つからないため、{target_option['text']} を使用")
+
+        select.select_option(value=target_option["value"])
         self._wait()
 
         submit_btn = performance["element"].query_selector(

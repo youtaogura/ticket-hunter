@@ -136,6 +136,7 @@ def rapid_check(
     browser: TicketBrowser,
     event_path: str,
     ticket_filter: TicketFilter,
+    quantity: int = 1,
 ) -> dict | None:
     """高速モード: 現在のページから購入可能チケットをチェック（ページ遷移なし）"""
     browser.page.reload()
@@ -157,7 +158,7 @@ def rapid_check(
             i += 1
             continue
 
-        if browser.try_purchase(perf):
+        if browser.try_purchase(perf, quantity=quantity):
             return {
                 "event": event_path,
                 "date": perf["date"],
@@ -204,6 +205,13 @@ def parse_args() -> argparse.Namespace:
         default="default",
         help="ブラウザプロファイル名（並列実行時に別名を指定）",
     )
+    parser.add_argument(
+        "--quantity",
+        "-q",
+        type=int,
+        default=1,
+        help="購入するチケット枚数（デフォルト: 1）",
+    )
 
     return parser.parse_args()
 
@@ -243,9 +251,9 @@ def main():
         browser.wait_for_login()
 
         if is_rapid_mode:
-            run_rapid_mode(browser, args.url, ticket_filter, notifier)
+            run_rapid_mode(browser, args.url, ticket_filter, notifier, quantity=args.quantity)
         else:
-            run_normal_mode(browser, ticket_filter, notifier, args.interval)
+            run_normal_mode(browser, ticket_filter, notifier, args.interval, quantity=args.quantity)
 
         input("\nEnterキーを押すとブラウザを閉じます...")
 
@@ -260,6 +268,7 @@ def run_rapid_mode(
     event_path: str,
     ticket_filter: TicketFilter,
     notifier: LineNotifier,
+    quantity: int = 1,
 ):
     """高速モード: 指定イベントページを直接チェックするループ"""
     # 最初に1回だけイベントページに遷移
@@ -272,7 +281,7 @@ def run_rapid_mode(
         print(f"\n[高速] チェック #{check_count} - {now_str}")
 
         try:
-            ticket = rapid_check(browser, event_path, ticket_filter)
+            ticket = rapid_check(browser, event_path, ticket_filter, quantity=quantity)
         except PageError as e:
             print(f"\n[エラー] {e}")
             notifier.send(f"ページエラーが発生しました\n\n{e}\n\nイベント: {event_path}")

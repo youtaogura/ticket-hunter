@@ -1,10 +1,22 @@
 import json
+import sys
 from pathlib import Path
 
 
 def get_app_support_dir() -> Path:
     """アプリケーションサポートディレクトリを取得"""
-    app_support = Path.home() / "Library" / "Application Support" / "TicketHunter"
+    if sys.platform == "win32":
+        # Windows: %APPDATA%\TicketHunter
+        import os
+        app_data = os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")
+        app_support = Path(app_data) / "TicketHunter"
+    elif sys.platform == "darwin":
+        # macOS: ~/Library/Application Support/TicketHunter
+        app_support = Path.home() / "Library" / "Application Support" / "TicketHunter"
+    else:
+        # Linux: ~/.config/TicketHunter
+        app_support = Path.home() / ".config" / "TicketHunter"
+
     app_support.mkdir(parents=True, exist_ok=True)
     return app_support
 

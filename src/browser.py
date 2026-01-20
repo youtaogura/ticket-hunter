@@ -178,18 +178,25 @@ class TicketBrowser:
         if not submit_btn:
             return False
 
+        current_url = self.page.url
         submit_btn.click()
         self._wait()
 
         self.page.wait_for_load_state("networkidle")
 
         error_message = self.get_error_message()
+        new_url = self.page.url
+
         if error_message:
-            print(f"      [購入試行] エラー: {error_message}, 遷移後URL: {self.page.url}")
+            print(f"      [購入試行] エラー: {error_message}, 遷移後URL: {new_url}")
             return False
 
-        print(f"      [購入試行] エラーなし, 遷移後URL: {self.page.url}")
+        # URLが変わっていない場合は購入できていない
+        if new_url == current_url:
+            print(f"      [購入試行] URLが変わらず, 遷移後URL: {new_url}")
+            return False
 
+        print(f"      [購入試行] 成功, 遷移後URL: {new_url}")
         return True
 
     def get_error_message(self) -> str | None:

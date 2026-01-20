@@ -5,19 +5,23 @@ from playwright.sync_api import sync_playwright, Page, BrowserContext
 
 BASE_URL = "https://relief-ticket.jp"
 WAIT_SECONDS = 0
-USER_DATA_DIR = Path(__file__).parent.parent / ".browser_data"
+BASE_BROWSER_DATA_DIR = Path(__file__).parent.parent / ".browser_data"
 
 
 class TicketBrowser:
-    def __init__(self):
+    def __init__(self, profile: str = "default"):
         self._playwright = None
         self._context: BrowserContext | None = None
         self._page: Page | None = None
+        self._user_data_dir = BASE_BROWSER_DATA_DIR / profile
 
     def start(self) -> Page:
+        self._user_data_dir.mkdir(parents=True, exist_ok=True)
+        print(f"プロファイル: {self._user_data_dir.name}")
+
         self._playwright = sync_playwright().start()
         self._context = self._playwright.chromium.launch_persistent_context(
-            user_data_dir=str(USER_DATA_DIR),
+            user_data_dir=str(self._user_data_dir),
             headless=False,
         )
         self._page = (

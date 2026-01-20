@@ -178,6 +178,13 @@ def parse_args() -> argparse.Namespace:
         type=str,
         help="高速モード: イベントページのパス（例: /events/artist/40/127）を直接指定",
     )
+    parser.add_argument(
+        "--profile",
+        "-p",
+        type=str,
+        default="default",
+        help="ブラウザプロファイル名（並列実行時に別名を指定）",
+    )
 
     return parser.parse_args()
 
@@ -192,7 +199,7 @@ def main():
         time=args.time,
     )
 
-    browser = TicketBrowser()
+    browser = TicketBrowser(profile=args.profile)
     notifier = LineNotifier()
     logger = HourlyLogger()
 

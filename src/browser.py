@@ -179,18 +179,21 @@ class TicketBrowser:
 
         self.page.wait_for_load_state("networkidle")
 
-        has_error = self.has_error_message()
-        print(f"      [購入試行] エラーメッセージ: {'あり' if has_error else 'なし'}, 遷移後URL: {self.page.url}")
-
-        if has_error:
+        error_message = self.get_error_message()
+        if error_message:
+            print(f"      [購入試行] エラー: {error_message}, 遷移後URL: {self.page.url}")
             return False
+
+        print(f"      [購入試行] エラーなし, 遷移後URL: {self.page.url}")
 
         return True
 
-    def has_error_message(self) -> bool:
-        """エラーメッセージが表示されているかチェックする"""
+    def get_error_message(self) -> str | None:
+        """エラーメッセージを取得する。なければNone"""
         error = self.page.query_selector("#flashAlert.alert-danger")
-        return error is not None
+        if error:
+            return error.inner_text().strip()
+        return None
 
     def go_back(self):
         """前のページに戻る"""

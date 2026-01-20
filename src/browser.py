@@ -4,7 +4,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, Page, BrowserContext
 
 BASE_URL = "https://relief-ticket.jp"
-WAIT_SECONDS = 0.5
+WAIT_SECONDS = 0
 USER_DATA_DIR = Path(__file__).parent.parent / ".browser_data"
 
 

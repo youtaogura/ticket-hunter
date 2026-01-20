@@ -126,7 +126,42 @@ def check_tickets_from_cache(
     return None
 
 
-def parse_args() -> tuple[TicketFilter, int | None]:
+def rapid_check(
+    browser: TicketBrowser,
+    event_path: str,
+    ticket_filter: TicketFilter,
+) -> dict | None:
+    """高速モード: 現在のページから購入可能チケットをチェック（ページ遷移なし）"""
+    browser.page.reload()
+    browser.page.wait_for_load_state("networkidle")
+
+    performances = browser.get_available_performances()
+
+    if not performances:
+        return None
+
+    for perf in performances:
+        if not ticket_filter.matches_performance(perf["date"]):
+            continue
+
+        if browser.try_purchase(perf):
+            return {
+                "event": event_path,
+                "date": perf["date"],
+                "venue": perf["venue"],
+                "price": perf["price"],
+                "url": browser.page.url,
+            }
+        else:
+            # 購入失敗時はページを再読み込みして続行
+            browser.page.reload()
+            browser.page.wait_for_load_state("networkidle")
+            performances = browser.get_available_performances()
+
+    return None
+
+
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="チケット自動購入アプリ")
     parser.add_argument("--artist", "-a", type=str, help="アーティスト名（部分一致）")
     parser.add_argument("--event", "-e", type=str, help="イベント名（部分一致）")
@@ -138,8 +173,18 @@ def parse_args() -> tuple[TicketFilter, int | None]:
         type=int,
         help="定期実行のインターバル（秒）。指定するとチケットが見つかるまで繰り返しチェック",
     )
+    parser.add_argument(
+        "--url",
+        "-u",
+        type=str,
+        help="高速モード: イベントページのパス（例: /events/artist/40/127）を直接指定",
+    )
 
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
 
     ticket_filter = TicketFilter(
         artist=args.artist,
@@ -148,21 +193,22 @@ def parse_args() -> tuple[TicketFilter, int | None]:
         time=args.time,
     )
 
-    return ticket_filter, args.interval
-
-
-def main():
-    ticket_filter, interval = parse_args()
     browser = TicketBrowser()
     notifier = LineNotifier()
-    cache_manager = PerformanceCacheManager()
     logger = HourlyLogger()
 
     logger.start()
 
-    print(f"フィルター設定: {ticket_filter}")
-    if interval:
-        print(f"定期実行モード: {interval}秒ごとにチェック")
+    # 高速モードかどうか
+    is_rapid_mode = args.url is not None
+
+    if is_rapid_mode:
+        print(f"高速モード: {args.url}")
+    else:
+        print(f"フィルター設定: {ticket_filter}")
+
+    if args.interval:
+        print(f"定期実行モード: {args.interval}秒ごとにチェック")
 
     try:
         browser.start()
@@ -171,48 +217,10 @@ def main():
         # ログイン待機
         browser.wait_for_login()
 
-        check_count = 0
-        while True:
-            check_count += 1
-            now = now_jst()
-            now_str = now.strftime("%Y-%m-%d %H:%M:%S")
-            print(f"\n{'='*50}")
-            print(f"チェック #{check_count} - {now_str}")
-            print(f"{'='*50}")
-
-            # キャッシュリフレッシュ判定
-            if cache_manager.should_refresh(now):
-                if not cache_manager.is_empty():
-                    print("[キャッシュクリア] 11:00を過ぎたためキャッシュをクリアします")
-                cache_manager.clear()
-                build_cache(browser, ticket_filter, cache_manager)
-
-            # 販売期間内の公演のみチェック
-            ticket = check_tickets_from_cache(browser, cache_manager, ticket_filter)
-
-            if ticket:
-                print("\n購入可能なチケットを発見しました!")
-                print("購入手続きを進めてください。")
-
-                message = (
-                    f"チケットが見つかりました!\n\n"
-                    f"アーティスト: {ticket['artist']}\n"
-                    f"イベント: {ticket['event']}\n"
-                    f"日時: {ticket['date']}\n"
-                    f"会場: {ticket['venue']}\n"
-                    f"価格: {ticket['price']}\n"
-                    f"URL: {ticket['url']}"
-                )
-                notifier.send(message)
-                break
-            else:
-                print("\n購入可能なチケットは見つかりませんでした。")
-
-                if interval is None:
-                    break
-
-                print(f"{interval}秒後に再チェックします...")
-                time.sleep(interval)
+        if is_rapid_mode:
+            run_rapid_mode(browser, args.url, ticket_filter, notifier)
+        else:
+            run_normal_mode(browser, ticket_filter, notifier, args.interval)
 
         input("\nEnterキーを押すとブラウザを閉じます...")
 
@@ -220,6 +228,93 @@ def main():
         browser.close()
         print("ブラウザを閉じました")
         logger.stop()
+
+
+def run_rapid_mode(
+    browser: TicketBrowser,
+    event_path: str,
+    ticket_filter: TicketFilter,
+    notifier: LineNotifier,
+):
+    """高速モード: 指定イベントページを直接チェックするループ"""
+    # 最初に1回だけイベントページに遷移
+    browser.goto_event(event_path)
+
+    check_count = 0
+    while True:
+        check_count += 1
+        now_str = now_jst().strftime("%Y-%m-%d %H:%M:%S")
+        print(f"\n[高速] チェック #{check_count} - {now_str}")
+
+        ticket = rapid_check(browser, event_path, ticket_filter)
+
+        if ticket:
+            print("\n購入可能なチケットを発見しました!")
+            print("購入手続きを進めてください。")
+
+            message = (
+                f"チケットが見つかりました!\n\n"
+                f"イベント: {ticket['event']}\n"
+                f"日時: {ticket['date']}\n"
+                f"会場: {ticket['venue']}\n"
+                f"価格: {ticket['price']}\n"
+                f"URL: {ticket['url']}"
+            )
+            notifier.send(message)
+            break
+
+
+def run_normal_mode(
+    browser: TicketBrowser,
+    ticket_filter: TicketFilter,
+    notifier: LineNotifier,
+    interval: int | None,
+):
+    """通常モード: キャッシュを使った全公演チェック"""
+    cache_manager = PerformanceCacheManager()
+
+    check_count = 0
+    while True:
+        check_count += 1
+        now = now_jst()
+        now_str = now.strftime("%Y-%m-%d %H:%M:%S")
+        print(f"\n{'='*50}")
+        print(f"チェック #{check_count} - {now_str}")
+        print(f"{'='*50}")
+
+        # キャッシュリフレッシュ判定
+        if cache_manager.should_refresh(now):
+            if not cache_manager.is_empty():
+                print("[キャッシュクリア] 11:00を過ぎたためキャッシュをクリアします")
+            cache_manager.clear()
+            build_cache(browser, ticket_filter, cache_manager)
+
+        # 販売期間内の公演のみチェック
+        ticket = check_tickets_from_cache(browser, cache_manager, ticket_filter)
+
+        if ticket:
+            print("\n購入可能なチケットを発見しました!")
+            print("購入手続きを進めてください。")
+
+            message = (
+                f"チケットが見つかりました!\n\n"
+                f"アーティスト: {ticket['artist']}\n"
+                f"イベント: {ticket['event']}\n"
+                f"日時: {ticket['date']}\n"
+                f"会場: {ticket['venue']}\n"
+                f"価格: {ticket['price']}\n"
+                f"URL: {ticket['url']}"
+            )
+            notifier.send(message)
+            break
+        else:
+            print("\n購入可能なチケットは見つかりませんでした。")
+
+            if interval is None:
+                break
+
+            print(f"{interval}秒後に再チェックします...")
+            time.sleep(interval)
 
 
 if __name__ == "__main__":

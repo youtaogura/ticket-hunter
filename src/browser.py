@@ -27,10 +27,13 @@ class TicketBrowser:
 
         self._playwright = sync_playwright().start()
         # システムにインストールされているChromeを使用
+        # reCAPTCHA対策: 自動化検出を回避するオプションを追加
         self._context = self._playwright.chromium.launch_persistent_context(
             user_data_dir=str(self._user_data_dir),
             headless=False,
             channel="chrome",
+            ignore_default_args=["--enable-automation"],
+            args=["--disable-blink-features=AutomationControlled"],
         )
         self._page = (
             self._context.pages[0] if self._context.pages else self._context.new_page()

@@ -16,6 +16,8 @@ class TicketHunterApp:
         self.config = load_config()
         self.running = False
         self.worker_thread = None
+        self._dialog_event = threading.Event()
+        self._dialog_result = None
 
         self._create_widgets()
         self._load_defaults()
@@ -208,6 +210,23 @@ class TicketHunterApp:
         self._set_form_state(True)
         self._log("終了しました")
 
+    def _show_dialog_sync(self, dialog_type: str, title: str, message: str):
+        """ワーカースレッドから同期的にダイアログを表示"""
+        self._dialog_event.clear()
+        self._dialog_result = None
+
+        def show():
+            if dialog_type == "info":
+                messagebox.showinfo(title, message)
+            elif dialog_type == "warning":
+                messagebox.showwarning(title, message)
+            elif dialog_type == "error":
+                messagebox.showerror(title, message)
+            self._dialog_event.set()
+
+        self.root.after(0, show)
+        self._dialog_event.wait()
+
     def _run_ticket_check(self):
         """チケットチェックを実行"""
         import os
@@ -249,7 +268,7 @@ class TicketHunterApp:
             browser.goto_top()
             if not browser.is_logged_in():
                 self.root.after(0, lambda: self._log("ログインしてください..."))
-                self.root.after(0, lambda: messagebox.showinfo("ログイン", "ブラウザでログインしてから、OKを押してください"))
+                self._show_dialog_sync("info", "ログイン", "ブラウザでログインしてから、OKを押してください")
                 browser.goto_top()
 
             self.root.after(0, lambda: self._log("ログイン済みです"))
@@ -301,7 +320,7 @@ class TicketHunterApp:
                             f"URL: {ticket_info['url']}"
                         )
                         notifier.send(message)
-                        self.root.after(0, lambda: messagebox.showinfo("チケット発見!", "購入手続きを進めてください"))
+                        self._show_dialog_sync("info", "チケット発見!", "購入手続きを進めてください")
                         self.running = False
                         return
                     else:

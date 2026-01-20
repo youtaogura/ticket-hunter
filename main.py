@@ -126,6 +126,12 @@ def check_tickets_from_cache(
     return None
 
 
+class PageError(Exception):
+    """ページエラー（指定されたページが表示できません）"""
+
+    pass
+
+
 def rapid_check(
     browser: TicketBrowser,
     event_path: str,
@@ -135,13 +141,20 @@ def rapid_check(
     browser.page.reload()
     browser.page.wait_for_load_state("networkidle")
 
+    if browser.has_page_error():
+        raise PageError("指定されたページが表示できません")
+
     performances = browser.get_available_performances()
 
     if not performances:
         return None
 
-    for perf in performances:
+    i = 0
+    while i < len(performances):
+        perf = performances[i]
+
         if not ticket_filter.matches_performance(perf["date"]):
+            i += 1
             continue
 
         if browser.try_purchase(perf):
@@ -153,9 +166,15 @@ def rapid_check(
                 "url": browser.page.url,
             }
         else:
-            # 購入失敗時はページを再読み込みして続行
+            # 購入失敗時はページを再読み込みしてリストを再取得
             browser.page.reload()
             browser.page.wait_for_load_state("networkidle")
+
+            if browser.has_page_error():
+                raise PageError("指定されたページが表示できません")
+
+            performances = browser.get_available_performances()
+            i += 1
 
     return None
 
@@ -252,7 +271,12 @@ def run_rapid_mode(
         now_str = now_jst().strftime("%Y-%m-%d %H:%M:%S")
         print(f"\n[高速] チェック #{check_count} - {now_str}")
 
-        ticket = rapid_check(browser, event_path, ticket_filter)
+        try:
+            ticket = rapid_check(browser, event_path, ticket_filter)
+        except PageError as e:
+            print(f"\n[エラー] {e}")
+            notifier.send(f"ページエラーが発生しました\n\n{e}\n\nイベント: {event_path}")
+            break
 
         if ticket:
             print("\n購入可能なチケットを発見しました!")

@@ -187,24 +187,30 @@ class TicketBrowser:
         error_message = self.get_error_message()
         new_url = self.page.url
 
-        if error_message:
-            print(f"      [購入試行] エラー: {error_message}, 遷移後URL: {new_url}")
-            return False
+        if new_url != current_url:
+            print(f"      [購入試行] 成功, 遷移後URL: {new_url}")
+            return True
 
-        # URLが変わっていない場合は購入できていない
-        if new_url == current_url:
-            print(f"      [購入試行] URLが変わらず, 遷移後URL: {new_url}")
-            return False
-
-        print(f"      [購入試行] 成功, 遷移後URL: {new_url}")
-        return True
+        print(f"      [購入試行] エラー: {error_message}, 遷移後URL: {new_url}")
+        return False
 
     def get_error_message(self) -> str | None:
         """エラーメッセージを取得する。なければNone"""
         error = self.page.query_selector("#flashAlert.alert-danger")
         if error:
-            return error.inner_text().strip()
+            text = error.inner_text().strip()
+            if "ご購入いただけません" in text:
+                return text
         return None
+
+    def has_page_error(self) -> bool:
+        """ページエラー（指定されたページが表示できません）が表示されているかチェック"""
+        error = self.page.query_selector("div.card-outline-danger div.card-header.bg-danger")
+        if error:
+            text = error.inner_text().strip()
+            if "指定されたページが表示できません" in text:
+                return True
+        return False
 
     def go_back(self):
         """前のページに戻る"""

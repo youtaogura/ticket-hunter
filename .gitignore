@@ -31,4 +31,3 @@ logs/
 # PyInstaller
 build/
 dist/
-*.spec

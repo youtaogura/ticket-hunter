@@ -156,7 +156,6 @@ def rapid_check(
             # 購入失敗時はページを再読み込みして続行
             browser.page.reload()
             browser.page.wait_for_load_state("networkidle")
-            performances = browser.get_available_performances()
 
     return None
 

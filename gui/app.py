@@ -306,8 +306,6 @@ class TicketHunterApp:
                         ticket_info = {
                             "event": url,
                             "date": perf["date"],
-                            "venue": perf["venue"],
-                            "price": perf["price"],
                             "url": browser.page.url,
                         }
                         self.root.after(0, lambda: self._log("購入可能なチケットを発見しました!"))
@@ -315,8 +313,6 @@ class TicketHunterApp:
                             f"チケットが見つかりました!\n\n"
                             f"イベント: {ticket_info['event']}\n"
                             f"日時: {ticket_info['date']}\n"
-                            f"会場: {ticket_info['venue']}\n"
-                            f"価格: {ticket_info['price']}\n"
                             f"URL: {ticket_info['url']}"
                         )
                         notifier.send(message)

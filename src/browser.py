@@ -88,7 +88,7 @@ class TicketBrowser:
     def reload(self):
         """ページをリロードする"""
         self.page.reload()
-        self.page.wait_for_load_state("networkidle")
+        self.page.wait_for_load_state("domcontentloaded")
         self._wait()
 
     def get_available_performances(self) -> list[dict]:
@@ -106,12 +106,7 @@ class TicketBrowser:
                 continue
 
             date_el = item.query_selector("div.lead")
-            venue_el = item.query_selector("p.mb-0")
-            price_el = item.query_selector("div.mr-3.lead")
-
             date = date_el.inner_text().strip() if date_el else ""
-            venue = venue_el.inner_text().strip() if venue_el else ""
-            price = price_el.inner_text().strip() if price_el else ""
 
             ticket_options = []
             for opt in options:
@@ -121,8 +116,6 @@ class TicketBrowser:
 
             performances.append({
                 "date": date,
-                "venue": venue,
-                "price": price,
                 "select": select,
                 "options": ticket_options,
                 "element": item,
@@ -136,6 +129,7 @@ class TicketBrowser:
         options = performance["options"]
 
         if not options:
+            self._wait()  # リロード前の待機
             return False
 
         # 指定枚数に一致するオプションを探す
@@ -147,12 +141,12 @@ class TicketBrowser:
                 break
 
         # 一致するオプションがなければ最初のオプションを使用
+        used_fallback = False
         if target_option is None:
             target_option = options[0]
-            print(f"      [購入試行] {quantity}枚のオプションが見つからないため、{target_option['text']} を使用")
+            used_fallback = True
 
         select.select_option(value=target_option["value"])
-        self._wait()
 
         submit_btn = performance["element"].query_selector(
             'button[type="submit"].btn-warning'
@@ -162,9 +156,12 @@ class TicketBrowser:
 
         current_url = self.page.url
         submit_btn.click()
-        self._wait()
 
         self.page.wait_for_load_state("networkidle")
+
+        # ログ出力はSubmit後に行う
+        if used_fallback:
+            print(f"      [購入試行] {quantity}枚のオプションが見つからないため、{target_option['text']} を使用")
 
         error_message = self.get_error_message()
         new_url = self.page.url
@@ -174,6 +171,7 @@ class TicketBrowser:
             return True
 
         print(f"      [購入試行] エラー: {error_message}, 遷移後URL: {new_url}")
+        self._wait()  # リロード前の待機
         return False
 
     def get_error_message(self) -> str | None:

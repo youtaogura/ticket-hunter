@@ -1,4 +1,5 @@
 import argparse
+import time
 
 from dotenv import load_dotenv
 
@@ -59,6 +60,7 @@ def run(
     ticket_filter: TicketFilter,
     notifier: LineNotifier,
     quantity: int = 1,
+    wait_seconds: int = 0,
 ):
     """高速モード: 指定イベントページを直接チェックするループ"""
     # 最初に1回だけイベントページに遷移
@@ -71,7 +73,7 @@ def run(
         print(f"\n[チェック] #{check_count} - {now_str}")
 
         try:
-            ticket = check_tickets(browser, event_path, ticket_filter, quantity=quantity)
+            ticket = check_tickets(browser, event_path, ticket_filter, quantity=quantity, wait_seconds=wait_seconds)
         except PageError as e:
             print(f"\n[エラー] {e}")
             notifier.send(f"ページエラーが発生しました\n\n{e}\n\nイベント: {event_path}")
@@ -85,8 +87,6 @@ def run(
                 f"チケットが見つかりました!\n\n"
                 f"イベント: {ticket['event']}\n"
                 f"日時: {ticket['date']}\n"
-                f"会場: {ticket['venue']}\n"
-                f"価格: {ticket['price']}\n"
                 f"URL: {ticket['url']}"
             )
             notifier.send(message)
@@ -98,16 +98,14 @@ def check_tickets(
     event_path: str,
     ticket_filter: TicketFilter,
     quantity: int = 1,
+    wait_seconds: int = 0,
 ) -> dict | None:
     """現在のページから購入可能チケットをチェック（ページ遷移なし）"""
-    browser.reload()
-
-    if browser.has_page_error():
-        raise PageError("指定されたページが表示できません")
-
     performances = browser.get_available_performances()
 
     if not performances:
+        time.sleep(wait_seconds)
+        browser.reload()
         return None
 
     i = 0
@@ -122,8 +120,6 @@ def check_tickets(
             return {
                 "event": event_path,
                 "date": perf["date"],
-                "venue": perf["venue"],
-                "price": perf["price"],
                 "url": browser.page.url,
             }
         else:
@@ -132,8 +128,6 @@ def check_tickets(
 
             if browser.has_page_error():
                 raise PageError("指定されたページが表示できません")
-
-            performances = browser.get_available_performances()
             i += 1
 
     return None
@@ -166,7 +160,7 @@ def main():
         # ログイン待機
         browser.wait_for_login()
 
-        run(browser, args.url, ticket_filter, notifier, quantity=args.quantity)
+        run(browser, args.url, ticket_filter, notifier, quantity=args.quantity, wait_seconds=args.wait)
 
         input("\nEnterキーを押すとブラウザを閉じます...")
 
